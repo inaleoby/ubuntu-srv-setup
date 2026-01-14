@@ -8,39 +8,66 @@ echo "==================================="
 # ========================
 # Mot de passe root
 # ========================
+
 read -p "👉 Nouveau mot de passe pour root : " root_pass
 echo "root:$root_pass" | sudo chpasswd
 echo "✅ Mot de passe root mis à jour."
 
-# ========================
+# ==========================
 # Création utilisateur sudo
-# ========================
+# ==========================
+
 read -p "👉 Nom du nouvel utilisateur sudo : " new_user
 sudo adduser $new_user
 sudo usermod -aG sudo $new_user
 echo "✅ Utilisateur $new_user créé et ajouté au groupe sudo."
 
-# ========================
-# Sécurisation SSH
-# ========================
+# ==============
+# Sécuriser SSH
+# ==============
+
 read -p "👉 Nouveau port SSH (ex: 2203) : " ssh_port
 
-sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+SSHD_CONFIG="/etc/ssh/sshd_config"
 
-sudo sed -i "s/^#Port .*/Port $ssh_port/" /etc/ssh/sshd_config
-sudo sed -i "s/^Port .*/Port $ssh_port/" /etc/ssh/sshd_config
-sudo sed -i "s/^#PermitRootLogin.*/PermitRootLogin no/" /etc/ssh/sshd_config
-sudo sed -i "s/^PermitRootLogin.*/PermitRootLogin no/" /etc/ssh/sshd_config
-
-if ! grep -q "^AllowUsers" /etc/ssh/sshd_config; then
-    echo "AllowUsers $new_user" | sudo tee -a /etc/ssh/sshd_config
-else
-    sudo sed -i "s/^AllowUsers.*/AllowUsers $new_user/" /etc/ssh/sshd_config
+# Backup une seule fois
+if [ ! -f /etc/ssh/sshd_config.bak ]; then
+    sudo cp $SSHD_CONFIG /etc/ssh/sshd_config.bak
 fi
 
-sudo systemctl restart ssh
+# ---- PORT SSH ---- 
+if grep -q "^#\?Port " "$SSHD_CONFIG"; then
+    sudo sed -i "s/^#\?Port .*/Port $ssh_port/" "$SSHD_CONFIG"
+else
+    echo "Port $ssh_port" | sudo tee -a "$SSHD_CONFIG"
+fi
 
-echo "✅ SSH sécurisé (port $ssh_port, root interdit)."
+# ---- PERMIT ROOT LOGIN ----
+if grep -q "^#\?PermitRootLogin" "$SSHD_CONFIG"; then
+    sudo sed -i "s/^#\?PermitRootLogin.*/PermitRootLogin no/" "$SSHD_CONFIG"
+else
+    echo "PermitRootLogin no" | sudo tee -a "$SSHD_CONFIG"
+fi
+
+# ---- ALLOW USERS ----
+
+if grep -q "^AllowUsers" "$SSHD_CONFIG"; then
+    sudo sed -i "s/^AllowUsers.*/AllowUsers $new_user/" "$SSHD_CONFIG"
+else
+    echo "AllowUsers $new_user" | sudo tee -a "$SSHD_CONFIG"
+fi
+
+# ---- Validation AVANT restart ----
+
+sudo sshd -t
+if [ $? -ne 0 ]; then
+    echo "❌ Erreur dans la configuration SSH. Annulation."
+    sudo cp /etc/ssh/sshd_config.bak $SSHD_CONFIG
+    exit 1
+fi
+sudo systemctl restart ssh
+echo "✅ SSH sécurisé : port $ssh_port, root interdit, user autorisé : $new_user"
+
 
 # ========================
 # Mise à jour système
@@ -162,13 +189,15 @@ echo "✅ Configs chargées dans /opt."
 # ========================
 # Lancement de la stack
 # ========================
+
 docker compose up -d
 
 echo "🚀 Stack Docker démarrée."
 
-# ========================
+# ========
 # Résumé
-# ========================
+# ==========
+
 echo "==================================="
 echo "🎉 Setup complet"
 echo "- SSH port : $ssh_port"
@@ -178,4 +207,6 @@ echo "- Stack monitoring & proxy active"
 echo "✅ Portainer lancé ➜ http://<votre_IP>:9000"
 echo "✅ Nginx proxy manager lancé ➜ http://<votre_IP>:81"
 echo "✅ Grafana lancé ➜ http://<votre_IP>:3000""
-echo "==================================="
+echo "===================================""
+
+
